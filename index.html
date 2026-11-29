@@ -175,7 +175,7 @@
     // GitHub 파일 경로
     const VIDEO_FILE = "./background.mp4";
     const IMAGE_FILE = "./background.jpg";
-    const MODEL_FILE = "./quaternius_cc0-chicken-817.glb";
+    const MODEL_FILE = "./Shark.glb";
 
     const IMAGE_GAP = 0.15;
 
@@ -579,7 +579,7 @@
       }
     });
 
-    // 닭 GLB 3D 모델 로딩
+    // 상어 GLB 3D 모델 로딩
     loader.load(
       MODEL_FILE,
       (gltf) => {
@@ -627,7 +627,7 @@
       },
       undefined,
       (error) => {
-        console.error("닭 GLB 모델 로딩 실패:", error);
+        console.error("상어 GLB 모델 로딩 실패:", error);
       }
     );
 
