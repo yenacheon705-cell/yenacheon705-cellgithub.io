@@ -190,6 +190,7 @@
     let video = null;
     let videoTexture = null;
     let videoReady = false;
+    let videoMessage = "영상 로딩 중...";
     let videoFailed = false;
     let videoLoadTimer = null;
     let soundEnabled = false;
@@ -213,7 +214,7 @@
       if (!started) {
         status.textContent = "카메라 대기 중";
       } else if (targetVisible) {
-        status.textContent = "마커 인식 완료";
+        status.textContent = "마커 인식 완료 · " + videoMessage;
       } else {
         status.textContent = "마커를 카메라에 비춰주세요";
       }
@@ -259,7 +260,7 @@
       });
 
       const plane = new THREE.Mesh(geometry, material);
-      plane.position.set(0, 0, 0);
+      plane.position.set(0, -(ratio / 2 + 0.20), 0.01);
       plane.renderOrder = 0;
 
       backgroundMoveGroup.add(plane);
@@ -278,7 +279,7 @@
       const group = new THREE.Group();
       group.position.set(
         0,
-        -(videoRatio / 2 + VIDEO_BAR_OFFSET),
+        -(videoRatio + 0.20 + VIDEO_BAR_OFFSET),
         0.001
       );
 
@@ -473,10 +474,16 @@
         return;
       }
 
-      video.play().catch((error) => {
+      video.play().then(() => {
+        videoMessage = "영상 재생 중";
+        updateSoundButton();
+        updateStatus();
+      }).catch((error) => {
+        videoMessage = "재생 오류: " + error.name;
+        updateStatus();
         console.log("영상 재생 오류:", error);
 
-        if (error.name === "NotAllowedError") {
+        if (error.name !== "NotSupportedError") {
           soundButton.textContent = "영상 재생 · 소리 켜기";
           soundButton.style.display = "block";
         } else {
@@ -489,7 +496,8 @@
     function loadBackgroundVideo() {
       video = document.createElement("video");
 
-      video.src = VIDEO_FILE;
+      video.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;";
+      document.body.appendChild(video);
       video.loop = true;
       video.muted = true;
       video.volume = 1;
@@ -497,10 +505,12 @@
       video.autoplay = false;
       video.preload = "auto";
 
+      video.setAttribute("muted", "");
+      video.defaultMuted = true;
       video.setAttribute("playsinline", "");
       video.setAttribute("webkit-playsinline", "");
 
-      video.addEventListener("loadedmetadata", () => {
+      video.addEventListener("loadeddata", () => {
         if (videoReady || videoFailed) return;
 
         const videoWidth = video.videoWidth;
@@ -512,6 +522,8 @@
         }
 
         videoReady = true;
+        videoMessage = "영상 준비 완료";
+        updateStatus();
 
         if (videoLoadTimer) {
           clearTimeout(videoLoadTimer);
@@ -520,6 +532,8 @@
 
         videoTexture = new THREE.VideoTexture(video);
         videoTexture.colorSpace = THREE.SRGBColorSpace;
+        videoTexture.minFilter = THREE.LinearFilter;
+        videoTexture.magFilter = THREE.LinearFilter;
 
         addBackground(
           videoTexture,
@@ -535,21 +549,26 @@
       });
 
       video.addEventListener("error", () => {
+        console.error("영상 파일 로딩 오류:", video.error, video.currentSrc);
+        videoMessage = "영상 로딩 실패 (코드 " + (video.error?.code ?? "?") + ")";
+        updateStatus();
         switchToImage();
       });
 
       videoLoadTimer = setTimeout(() => {
         if (!videoReady && !videoFailed) {
-          switchToImage();
+          console.warn("영상 로딩 지연: 계속 대기합니다.");
+          if (targetVisible) status.textContent = "영상 로딩 중...";
         }
       }, 15000);
 
+      video.src = VIDEO_FILE;
       video.load();
     }
 
     // 영상과 이미지 로딩
     loadBackgroundVideo();
-    loadBackgroundImage();
+    // Optional background.jpg is not present in the repository.
 
     // 소리 버튼
     function updateSoundButton() {
@@ -559,8 +578,15 @@
     }
 
     soundButton.addEventListener("click", async () => {
-      if (!video || !videoReady || videoFailed) return;
+      if (!video || videoFailed) return;
 
+      if (video.paused) {
+        video.muted = true;
+        soundEnabled = false;
+        try { await video.play(); videoMessage = "영상 재생 중"; updateStatus(); updateSoundButton(); }
+        catch (error) { videoMessage = "재생 오류: " + error.name; updateStatus(); }
+        return;
+      }
       soundEnabled = !soundEnabled;
       video.muted = !soundEnabled;
 
@@ -572,7 +598,7 @@
         } catch (error) {
           console.log("영상 재생 오류:", error);
 
-          if (error.name !== "NotAllowedError") {
+          if (error.name !== "NotAllowedError" && error.name !== "AbortError") {
             switchToImage();
           }
         }
@@ -635,10 +661,11 @@
     anchor.onTargetFound = () => {
       targetVisible = true;
 
-      if (video && videoReady && !videoFailed) {
+      if (video && !videoFailed) {
         soundButton.style.display = "block";
-        updateSoundButton();
-        playBackgroundVideo();
+        soundButton.textContent = "영상 재생";
+        if (videoReady) playBackgroundVideo();
+        else video.play().catch((error) => { videoMessage = "영상 재생 버튼을 눌러주세요 (" + error.name + ")"; updateStatus(); });
       }
 
       updateStatus();
@@ -671,6 +698,7 @@
         starting = false;
 
         renderer.setAnimationLoop(() => {
+          if (videoTexture && video && video.readyState >= 2) videoTexture.needsUpdate = true;
           updateVideoBar();
           renderer.render(scene, camera);
         });
